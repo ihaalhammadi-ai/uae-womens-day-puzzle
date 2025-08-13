@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>بزل قطع متشابكة — يوم المرأة الإماراتية (6×8 = 48)</title>
+<style>
+  :root{--bg:#0b1220;--panel:#0f172a;--ink:#e5e7eb;--muted:#9aa3b5;--accent:#22c55e;--beige:#ede7db}
+  *{box-sizing:border-box;touch-action:manipulation}
+  body{margin:0;background:radial-gradient(1200px 600px at 70% -10%, #14213a 0%, var(--bg) 60%);
+       color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Arabic","Cairo","Tajawal",Arial,sans-serif}
+  .wrap{max-width:1200px;margin:auto;padding:16px;display:grid;grid-template-columns:380px 1fr;gap:16px}
+  @media (max-width:980px){.wrap{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,#0a1324,#0f172a);border:1px solid #223049;border-radius:14px;padding:14px}
+  .hint{color:var(--muted);font-size:13px}
+  h1{margin:0 0 8px;font-size:22px}
+  label{display:block;margin:8px 0 6px;font-weight:800}
+  input[type=text]{width:100%;padding:10px 12px;border-radius:10px;background:#0b1220;border:1px solid #2b3650;color:var(--ink)}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .btn{appearance:none;border:none;border-radius:10px;padding:10px 14px;font-weight:800;cursor:pointer;background:#22c55e;color:#06240f}
+  .btn.ghost{background:#0b1220;color:var(--ink);border:1px solid #2b3650}
+  .pill{background:#0b1220;border:1px dashed #2b3650;border-radius:999px;padding:6px 10px;font-size:13px}
+  .board{position:relative;background:var(--beige);border-radius:12px;overflow:hidden;min-height:56vw;max-height:760px;aspect-ratio:16/9;border:1px solid #223049}
+  @media (min-width:900px){.board{min-height:unset;height:760px}}
+  .piece{position:absolute;cursor:grab;transform-origin:center center;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
+  .piece:active{cursor:grabbing}
+  .overlay{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.6);padding:16px;z-index:50}
+  .overlay.show{display:grid}
+  .modal{background:#0f172a;border:1px solid #223049;border-radius:16px;padding:18px;text-align:center;color:#fff;width:min(92vw,520px)}
+  .big{font-size:28px;font-weight:900;color:#22c55e;margin:8px 0}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="card">
+      <h1>✦ بازل قطع متشابكة — يوم المرأة الإماراتية</h1>
+      <p class="hint">المشاركة <b>مرة واحدة</b> لكل رقم موظف. سحب وإفلات مع التقاط تلقائي.</p>
+      <label>رقم الموظف</label>
+      <input id="emp" type="text" placeholder="مثال: 12345" inputmode="numeric" />
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="startBtn">ابدأ اللعبة</button>
+        <button class="btn ghost" id="peekBtn">عرض الصورة</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <span class="pill">⏱️ <b id="time">00:00</b></span>
+        <span class="pill">🧮 <b id="moves">0</b> حركة</span>
+        <span class="pill" id="state">جاهز</span>
+      </div>
+      <p class="hint">هذه النسخة: 6×8 = 48 قطعة.</p>
+    </section>
+    <section class="card">
+      <div id="board" class="board"></div>
+    </section>
+  </div>
+
+  <div id="overlay" class="overlay" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2>مبروك رقم الموظف <span id="empOut">—</span> 🎉</h2>
+      <div class="big">أنجزتها في <span id="timeOut">00:00</span></div>
+      <div>بعد <b id="movesOut">0</b> حركة — شكرًا لمشاركتك!</div>
+      <div class="row" style="justify-content:center;margin-top:10px">
+        <button class="btn ghost" id="copyBtn">نسخ النتيجة</button>
+        <button class="btn" id="againBtn">لعبة جديدة</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const IMG_URL = "./image.jpg";            // ارفعي الصورة بهذا الاسم
+  const STORAGE_NS = 'uae_womens_day_jigsaw_once_48';
+  const R=6, C=8, SNAP=14;                  // 48 قطعة (صعب)
+
+  const board=document.getElementById('board');
+  const timeEl=document.getElementById('time');
+  const movesEl=document.getElementById('moves');
+  const stateEl=document.getElementById('state');
+  const empIn=document.getElementById('emp');
+  const overlay=document.getElementById('overlay');
+  const empOut=document.getElementById('empOut');
+  const timeOut=document.getElementById('timeOut');
+  const movesOut=document.getElementById('movesOut');
+
+  let running=false, t0=0, moves=0, placed=0;
+  let pieceW=0, pieceH=0, tabsTop=[], tabsLeft=[], imgBitmap=null, zTop=10;
+
+  const fmt=ms=>{const s=Math.floor(ms/1000),m=Math.floor(s/60);return String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
+  const now=()=>performance.now();
+  const getDB=()=>{try{return JSON.parse(localStorage.getItem(STORAGE_NS)||'{}')}catch(e){return {}}};
+
+  function seedTabs(){
+    tabsTop = Array.from({length:R}, ()=>Array(C).fill(0));
+    tabsLeft= Array.from({length:R}, ()=>Array(C).fill(0));
+    for(let r=0;r<R;r++){
+      for(let c=0;c<C;c++){
+        tabsTop[r][c]  = (r===0)? 0 : -tabsTop[r-1][c];
+        tabsLeft[r][c] = (c===0)? 0 : -tabsLeft[r][c-1];
+        if(r>0 && tabsTop[r][c]===0) tabsTop[r][c] = (Math.random()>0.5?1:-1);
+        if(c>0 && tabsLeft[r][c]===0) tabsLeft[r][c] = (Math.random()>0.5?1:-1);
+      }
+    }
+  }
+  function makePath(r,c,ctx){
+    const w=pieceW,h=pieceH,tab=Math.min(w,h)*0.20;
+    const top=tabsTop[r][c], left=tabsLeft[r][c];
+    const right=(c===C-1)?0:-tabsLeft[r][c+1];
+    const bottom=(r===R-1)?0:-(tabsTop[r+1]||[])[c]||0;
+    ctx.beginPath(); ctx.moveTo(0,0);
+    function edgeTop(){ if(top===0) ctx.lineTo(w,0); else { ctx.lineTo(w/3-tab,0); ctx.bezierCurveTo(w/3-tab, top*tab, w/3+tab, top*tab, w/3+tab, 0);
+      ctx.lineTo(2*w/3-tab,0); ctx.bezierCurveTo(2*w/3-tab, top*tab, 2*w/3+tab, top*tab, 2*w/3+tab,0); ctx.lineTo(w,0);} }
+    function edgeRight(){ if(right===0) ctx.lineTo(w,h); else { ctx.lineTo(w,h/3-tab); ctx.bezierCurveTo(w-right*tab,h/3-tab, w-right*tab,h/3+tab, w,h/3+tab);
+      ctx.lineTo(w,2*h/3-tab); ctx.bezierCurveTo(w-right*tab,2*h/3-tab, w-right*tab,2*h/3+tab, w,2*h/3+tab); ctx.lineTo(w,h);} }
+    function edgeBottom(){ if(bottom===0) ctx.lineTo(0,h); else { ctx.lineTo(2*w/3+tab,h); ctx.bezierCurveTo(2*w/3+tab,h-bottom*tab, 2*w/3-tab,h-bottom*tab, 2*w/3-tab,h);
+      ctx.lineTo(w/3+tab,h); ctx.bezierCurveTo(w/3+tab,h-bottom*tab, w/3-tab,h-bottom*tab, w/3-tab,h); ctx.lineTo(0,h);} }
+    function edgeLeft(){ if(left===0) ctx.lineTo(0,0); else { ctx.lineTo(0,2*h/3+tab); ctx.bezierCurveTo(left*tab,2*h/3+tab, left*tab,2*h/3-tab, 0,2*h/3-tab);
+      ctx.lineTo(0,h/3+tab); ctx.bezierCurveTo(left*tab,h/3+tab, left*tab,h/3-tab, 0,h/3-tab); ctx.lineTo(0,0);} }
+    edgeTop(); edgeRight(); edgeBottom(); edgeLeft(); ctx.closePath();
+  }
+
+  function createPiece(r,c){
+    const cssW=pieceW, cssH=pieceH;
+    const cvs=document.createElement('canvas'); cvs.width=Math.ceil(cssW)+2; cvs.height=Math.ceil(cssH)+2;
+    const ctx=cvs.getContext('2d'); ctx.translate(1,1); makePath(r,c,ctx);
+    ctx.save(); ctx.clip(); ctx.drawImage(imgBitmap, c*cssW, r*cssH, cssW, cssH, 0,0, cssW, cssH); ctx.restore();
+    ctx.lineWidth=1.1; ctx.strokeStyle='rgba(0,0,0,.5)'; ctx.stroke();
+
+    const div=document.createElement('div'); div.className='piece';
+    div.style.width=cssW+'px'; div.style.height=cssH+'px'; div.appendChild(cvs);
+
+    const targetX=c*cssW, targetY=r*cssH;
+    const bw=board.clientWidth, bh=board.clientHeight;
+    div.style.left=(Math.random()*(bw-cssW))+'px';
+    div.style.top =(Math.random()*(bh-cssH))+'px';
+
+    let placed=false, ox=0,oy=0,sx=0,sy=0;
+    const onDown=e=>{ if(placed||!running) return;
+      const p=('touches'in e)? e.touches[0]:e; sx=p.clientX; sy=p.clientY;
+      ox=parseFloat(div.style.left)||0; oy=parseFloat(div.style.top)||0; div.style.zIndex=++zTop+'';
+      e.preventDefault(); window.addEventListener('mousemove',onMove,{passive:false}); window.addEventListener('touchmove',onMove,{passive:false});
+      window.addEventListener('mouseup',onUp,{once:true}); window.addEventListener('touchend',onUp,{once:true});
+    };
+    const onMove=e=>{ const p=('touches'in e)? e.touches[0]:e; div.style.left=(ox+p.clientX-sx)+'px'; div.style.top=(oy+p.clientY-sy)+'px'; e.preventDefault(); };
+    const onUp=()=>{ window.removeEventListener('mousemove',onMove); window.removeEventListener('touchmove',onMove);
+      const x=parseFloat(div.style.left)||0, y=parseFloat(div.style.top)||0;
+      if(Math.hypot(x-targetX,y-targetY)<SNAP){ div.style.left=targetX+'px'; div.style.top=targetY+'px';
+        placed=true; placed?placed:0; placed++; moves++; movesEl.textContent=moves; div.style.filter='drop-shadow(0 0 0 rgba(0,0,0,0))';
+        if(placed===R*C) win(); }
+      else { moves++; movesEl.textContent=moves; }
+    };
+    div.addEventListener('mousedown',onDown); div.addEventListener('touchstart',onDown,{passive:false});
+    board.appendChild(div);
+  }
+
+  function layout(){
+    const b=board.getBoundingClientRect(); const W=b.width, H=b.height;
+    pieceW=W/C; pieceH=H/R; board.innerHTML=''; placed=0; moves=0; movesEl.textContent='0'; seedTabs();
+    for(let r=0;r<R;r++) for(let c=0;c<C;c++) createPiece(r,c);
+  }
+
+  function start(){
+    const emp=(empIn.value||'').trim();
+    if(!emp) return alert('يرجى إدخال رقم الموظف.');
+    const db=getDB(); if(db[emp]) return alert('تمت المشاركة مسبقًا بهذا الرقم. المشاركة مرة واحدة فقط.');
+    try{ const newdb=db; newdb[emp]={playedAt:new Date().toISOString()}; localStorage.setItem(STORAGE_NS, JSON.stringify(newdb)); }catch(e){}
+    const tick=()=>{ if(!running) return; timeEl.textContent=fmt(now()-t0); requestAnimationFrame(tick); };
+    running=true; stateEl.textContent='قيد اللعب'; let t0=performance.now(); tick();
+    const im=new Image(); im.onload=async()=>{ const bmp=await createImageBitmap(im); imgBitmap=bmp; layout(); }; im.src=IMG_URL;
+  }
+  function peek(){ const i=new Image(); i.src=IMG_URL; Object.assign(i.style,{width:'100%',height:'100%',objectFit:'cover',position:'absolute',inset:'0',borderRadius:'12px'}); board.appendChild(i); setTimeout(()=>i.remove(),1000); }
+  function win(){ running=false; empOut.textContent=(empIn.value||'—').trim(); timeOut.textContent=timeEl.textContent; movesOut.textContent=String(moves); overlay.classList.add('show'); }
+
+  document.getElementById('againBtn').addEventListener('click',()=>{ overlay.classList.remove('show'); start(); });
+  document.getElementById('copyBtn').addEventListener('click',async()=>{ const emp=(empIn.value||'—').trim(); const txt=`مبروك رقم الموظف ${emp}! أنجزت البزل في ${timeEl.textContent} بعد ${moves} حركة.`; try{await navigator.clipboard.writeText(txt);}catch(e){alert(txt);} });
+  document.getElementById('startBtn').addEventListener('click',start);
+  document.getElementById('peekBtn').addEventListener('click',peek);
+})();
+</script>
+</body>
+</html>
